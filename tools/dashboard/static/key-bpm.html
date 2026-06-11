@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>thespacepit · Key + BPM</title>
+  <style>
+    :root {
+      --bg:#1a1a1a; --panel:#232323; --input:#161616; --amber:#F2B705;
+      --text:#e6e6e6; --dim:#777; --border:#3a3a3a; --ok:#6fcf6f; --err:#e06464;
+    }
+    *,*::before,*::after{box-sizing:border-box;}
+    html,body{margin:0;min-height:100vh;background:var(--bg);color:var(--text);
+      font-family:"JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;}
+    .card{width:100%;max-width:440px;margin:0 auto;padding:22px;}
+    .brand{color:var(--amber);font-weight:700;letter-spacing:.5px;font-size:13px;}
+    h1{font-size:20px;font-weight:700;margin:2px 0 14px;letter-spacing:-.5px;}
+    .src{background:var(--input);border:1px solid var(--border);border-radius:4px;
+      padding:8px 10px;margin-bottom:16px;color:var(--dim);font-size:11px;word-break:break-all;}
+    .src b{color:var(--text);}
+    .readout{display:flex;gap:12px;margin-bottom:16px;}
+    .stat{flex:1;background:var(--panel);border:1px solid var(--border);border-radius:6px;
+      padding:16px 14px;text-align:center;position:relative;}
+    .stat .lbl{color:var(--dim);text-transform:uppercase;letter-spacing:1px;font-size:9px;margin-bottom:8px;}
+    .stat .big{font-size:30px;font-weight:700;line-height:1;color:var(--amber);letter-spacing:-1px;}
+    .stat .sub{color:var(--dim);font-size:10px;margin-top:8px;min-height:13px;}
+    .conf{height:3px;background:var(--input);border-radius:2px;margin-top:10px;overflow:hidden;}
+    .conf i{display:block;height:100%;background:var(--amber);width:0;transition:width .3s;}
+    .pmrow{display:flex;gap:6px;justify-content:center;margin-top:8px;}
+    .pm{border:1px solid var(--border);background:var(--input);color:var(--dim);border-radius:3px;
+      padding:2px 8px;cursor:pointer;font-family:inherit;font-size:11px;}
+    .pm:hover{border-color:var(--amber);color:var(--text);}
+    .cmp{background:var(--input);border:1px solid var(--border);border-radius:6px;padding:12px 14px;margin-bottom:16px;}
+    .cmp .line{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:5px 0;}
+    .cmp .line+.line{border-top:1px solid var(--border);}
+    .cmp .k{color:var(--dim);text-transform:uppercase;letter-spacing:1px;font-size:9px;}
+    .cmp .v{color:var(--text);}
+    .cmp .v b{color:var(--amber);}
+    .mini{border:1px solid var(--amber);background:transparent;color:var(--amber);border-radius:3px;
+      padding:4px 9px;cursor:pointer;font-family:inherit;font-size:11px;font-weight:700;}
+    .mini:hover{background:var(--amber);color:#000;}
+    .row{display:flex;justify-content:flex-end;gap:10px;margin-top:6px;}
+    button.act{font-family:inherit;font-size:12px;font-weight:700;padding:9px 16px;border-radius:4px;cursor:pointer;border:1px solid;}
+    .go{background:var(--amber);color:#000;border-color:var(--amber);box-shadow:3px 3px 0 #000;}
+    .go:active{transform:translate(3px,3px);box-shadow:none;}
+    .cancel{background:transparent;color:var(--dim);border-color:var(--border);margin-right:auto;}
+    .cancel:hover{color:var(--text);border-color:var(--dim);}
+    #msg{color:var(--dim);font-size:11px;margin:10px 0;min-height:14px;}
+    #msg.err{color:var(--err);}
+    .hide{display:none;}
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div class="brand">thespacepit</div>
+    <h1>Key + BPM</h1>
+    <div class="src">reading: <b id="srcname">—</b></div>
+
+    <div id="msg">Listening…</div>
+
+    <div id="result" class="hide">
+      <div class="readout">
+        <div class="stat">
+          <div class="lbl">Key</div>
+          <div class="big" id="keyBig">—</div>
+          <div class="sub" id="keySub"></div>
+          <div class="conf"><i id="keyConf"></i></div>
+        </div>
+        <div class="stat">
+          <div class="lbl">Tempo</div>
+          <div class="big" id="bpmBig">—</div>
+          <div class="sub" id="bpmSub"></div>
+          <div class="conf"><i id="bpmConf"></i></div>
+          <div class="pmrow" id="pmrow">
+            <button class="pm" onclick="halveDouble(0.5)">½×</button>
+            <button class="pm" onclick="halveDouble(2)">2×</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="cmp" id="cmp">
+        <div class="line">
+          <span class="k">Your set tempo</span>
+          <span class="v"><b id="setTempo">—</b> BPM <button class="mini" id="setTempoBtn" onclick="applyTempo()">set to <span id="setTempoTo">—</span></button></span>
+        </div>
+        <div class="line">
+          <span class="k">Your set key</span>
+          <span class="v" id="setKeyLine">—</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="row">
+      <button class="act cancel" onclick="sendCancel()">Close</button>
+    </div>
+  </div>
+
+  <script>
+    // ── Live bridge (same handshake as the other extensions) ──────────────────
+    const isWebKit = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.live;
+    const isWebView2 = window.chrome && window.chrome.webview;
+    const inLive = !!(isWebKit || isWebView2);
+    function send(m){ if(isWebKit) window.webkit.messageHandlers.live.postMessage(m); else if(isWebView2) window.chrome.webview.postMessage(m); }
+    function closeWithResult(r){ send({method:"close_and_send", params:[JSON.stringify(r)]}); }
+    function sendCancel(){ closeWithResult({action:"cancel"}); }
+
+    const params = new URLSearchParams(location.search);
+    const WAV   = params.get("wav") || "";
+    const CLIP  = params.get("clip") || "";
+    const SET_TEMPO = parseFloat(params.get("tempo")) || null;
+    const SET_ROOT  = params.get("root") === "" || params.get("root") == null ? null : parseInt(params.get("root"),10);
+    const SET_SCALE = params.get("scale") || "";
+    const SCALE_ON  = params.get("scalemode") === "1";
+    const PCN = ["C","C#","D","D#","E","F","F#","G","G#","A","A#","B"];
+    const $ = (id)=>document.getElementById(id);
+
+    let currentBpm = null;          // what "set tempo" will apply (after ½/2×)
+    let detectedBpm = null;
+
+    function show(id){ $(id).classList.remove("hide"); }
+    function setMsg(t, err){ $("msg").textContent = t || ""; $("msg").className = err ? "err" : ""; }
+
+    function renderTempo(){
+      if (currentBpm == null){ $("bpmBig").textContent = "—"; return; }
+      $("bpmBig").textContent = currentBpm;
+      $("setTempoTo").textContent = currentBpm;
+    }
+    function halveDouble(f){
+      if (currentBpm == null) return;
+      currentBpm = Math.round(currentBpm * f * 10) / 10;
+      renderTempo();
+    }
+    function applyTempo(){
+      if (currentBpm == null) return;
+      if (inLive) closeWithResult({action:"setTempo", tempo: currentBpm});
+      else setMsg(`(demo) would set project tempo to ${currentBpm}.`);
+    }
+
+    async function run(){
+      $("srcname").textContent = CLIP || (WAV ? WAV.split("/").pop() : "—");
+      if (!WAV){ setMsg("No audio handed in — right-click a recorded audio clip in Live.", true); return; }
+      let data;
+      try {
+        const res = await fetch("/api/key-bpm", {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({wav: WAV})});
+        data = await res.json();
+      } catch(e){ setMsg("Couldn't reach the bench on :8001.\n"+e, true); return; }
+      if (!data.ok){ setMsg(data.error || "analysis failed", true); return; }
+
+      const k = data.key;
+      detectedBpm = data.bpm; currentBpm = data.bpm;
+      setMsg("");
+      show("result");
+
+      // KEY
+      $("keyBig").textContent = k.name.replace(" major"," maj").replace(" minor"," min");
+      $("keySub").textContent = `or ${k.alt.replace(" major"," maj").replace(" minor"," min")}?`;
+      $("keyConf").style.width = Math.round(k.confidence*100) + "%";
+
+      // BPM
+      if (data.bpm == null){
+        $("bpmBig").textContent = "—";
+        $("bpmSub").textContent = "no clear tempo";
+        $("pmrow").classList.add("hide");
+        $("setTempoBtn").classList.add("hide");
+      } else {
+        renderTempo();
+        const c = data.bpm_confidence;
+        $("bpmSub").textContent = c < 0.3 ? "low confidence" : (c < 0.6 ? "fair" : "confident");
+        $("bpmConf").style.width = Math.round(Math.min(1, c)*100) + "%";
+      }
+
+      // COMPARE vs the Set
+      $("setTempo").textContent = SET_TEMPO != null ? SET_TEMPO : "—";
+      if (data.bpm == null || SET_TEMPO == null) $("setTempoBtn").classList.add("hide");
+
+      if (SCALE_ON && SET_ROOT != null){
+        // Shift that moves the LOOP onto the set's root: (set - loop) mod 12.
+        const upShift = ((SET_ROOT - k.root_pc) % 12 + 12) % 12;  // e.g. F->C = +7
+        const downShift = upShift - 12;                            // ...or -5
+        const move = Math.abs(downShift) < upShift ? downShift : upShift;  // smaller move
+        const fit = move === 0 ? "already in your key" : `transpose ${move>0?"+":""}${move} to sit in ${PCN[SET_ROOT]}`;
+        $("setKeyLine").innerHTML = `<b>${PCN[SET_ROOT]}${SET_SCALE?(" "+SET_SCALE):""}</b> — ${fit}`;
+      } else {
+        $("setKeyLine").textContent = "no key set in Live (turn on Scale to compare)";
+      }
+    }
+    window.addEventListener("DOMContentLoaded", run);
+  </script>
+</body>
+</html>

@@ -1972,24 +1972,284 @@ def midi_panic():
 
 @app.route("/api/build-pack", methods=["POST"])
 def build_pack():
-    """Run gmpack for the given instrument."""
+    """Build the full pack for an instrument via build-pack.py (bakes loops +
+    loudness-match + SFZ/Decent/Ableton .adv+.adg presets). Optional `portable`
+    also emits the 'works off rip' Ableton Live Project."""
     params = request.get_json() or {}
     instrument = params.get("instrument", "grandmother")
-    vol = params.get("vol", 1)
+    vol = int(params.get("vol", 1))
+    portable = bool(params.get("portable"))
     py = str(VENV_PY) if VENV_PY.exists() else sys.executable
     script = TOOLS_DIR / "pack" / "build-pack.py"
     if not script.exists():
         return jsonify({"ok": False, "error": "build-pack.py not found"}), 500
+    cmd = [py, str(script), "--instrument", instrument, "--vol", str(vol)]
+    if portable:
+        cmd.append("--portable")
+    pack_dir = str(BANK_ROOT / "releases" / f"spacepit-{instrument}-vol{vol}")
     try:
-        result = subprocess.run(
-            [py, str(script), "--instrument", instrument, "--vol", str(vol)],
-            capture_output=True, text=True, timeout=600,
-        )
+        result = subprocess.run(cmd, capture_output=True, text=True, timeout=600)
         if result.returncode != 0:
             return jsonify({"ok": False, "stderr": result.stderr[-2000:], "stdout": result.stdout[-2000:]}), 500
-        return jsonify({"ok": True, "stdout_tail": result.stdout[-2000:]})
+        return jsonify({"ok": True, "pack_dir": pack_dir, "portable": portable, "stdout_tail": result.stdout[-2000:]})
     except subprocess.TimeoutExpired:
         return jsonify({"ok": False, "error": "build timed out"}), 500
+
+
+@app.route("/bench/slice-bank")
+def slice_bank_dialog():
+    """Serve the Slice & Bank picker page. Opened by the Ableton 'Slice & Bank'
+    extension as a modal dialog (?wav=<recorded take path>&clip=<clip name>).
+    Served by the bench so it's same-origin with the API below — no CORS dance
+    inside Live's web view."""
+    return send_from_directory(app.static_folder, "slice-bank.html")
+
+
+@app.route("/api/slice-take", methods=["POST"])
+def slice_take():
+    """Slice ONE Ableton recording (a multisample pass) into named per-note WAVs
+    in the bank, via tools/pack/slice-take.py. The in-DAW counterpart to recording
+    the take in Live: Live owns the recording, the bench owns the chop + file.
+
+    body: {
+      wav: absolute path to the recorded take (required),
+      instrument, patch,                       (required slugs)
+      chain="raw", start_note="C2", end_note="C5", step=3, velocity=100,
+      dry_run=false                            (preview the split, write nothing)
+    }
+    """
+    import re as _re
+    p = request.get_json() or {}
+    wav = (p.get("wav") or "").strip()
+    instrument = (p.get("instrument") or "").strip()
+    patch = (p.get("patch") or "").strip()
+    chain = (p.get("chain") or "raw").strip()
+
+    if not wav or not instrument or not patch:
+        return jsonify({"ok": False, "error": "wav, instrument and patch are required"}), 400
+    # Output goes under instruments/<instrument>/patches/<patch>/<chain> — keep those
+    # as plain slugs so a take can't write outside the bank.
+    for label, v in (("instrument", instrument), ("patch", patch), ("chain", chain)):
+        if "/" in v or "\\" in v or ".." in v:
+            return jsonify({"ok": False, "error": f"bad {label}"}), 400
+    src = Path(wav).expanduser()
+    if not src.exists():
+        return jsonify({"ok": False, "error": f"no such wav: {wav}"}), 404
+
+    script = TOOLS_DIR / "pack" / "slice-take.py"
+    if not script.exists():
+        return jsonify({"ok": False, "error": "slice-take.py not found"}), 500
+    py = str(VENV_PY) if VENV_PY.exists() else sys.executable
+
+    cmd = [
+        py, str(script),
+        "--wav", str(src),
+        "--instrument", instrument,
+        "--patch", patch,
+        "--chain", chain,
+        "--start-note", str(p.get("start_note", "C2")),
+        "--end-note", str(p.get("end_note", "C5")),
+        "--step", str(int(p.get("step", 3))),
+        "--velocity", str(int(p.get("velocity", 100))),
+    ]
+    if p.get("dry_run"):
+        cmd.append("--dry-run")
+
+    try:
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=300)
+    except subprocess.TimeoutExpired:
+        return jsonify({"ok": False, "error": "slice timed out"}), 500
+
+    if r.returncode != 0:
+        return jsonify({
+            "ok": False,
+            "stdout": r.stdout[-2000:],
+            "stderr": r.stderr[-2000:],
+            "error": "slice failed — note count probably didn't match the recording",
+        }), 422
+
+    # slice-take prints "  wrote <fname>  (..s)" for each per-note WAV it writes.
+    out_dir = INSTRUMENTS_DIR / instrument / "patches" / patch / chain
+    written = [str(out_dir / m) for m in _re.findall(r"wrote (\S+\.wav)", r.stdout)]
+
+    return jsonify({
+        "ok": True,
+        "dry_run": bool(p.get("dry_run")),
+        "written": written,
+        "count": len(written),
+        "dir": str(out_dir),
+        "stdout_tail": r.stdout[-2000:],
+    })
+
+
+_key_bpm_mod = None
+def _get_key_bpm():
+    """Lazy-load the pure-numpy key/tempo analyzer (tools/analysis/key_bpm.py)."""
+    global _key_bpm_mod
+    if _key_bpm_mod is None:
+        import importlib.util
+        p = TOOLS_DIR / "analysis" / "key_bpm.py"
+        spec = importlib.util.spec_from_file_location("key_bpm", p)
+        _key_bpm_mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(_key_bpm_mod)
+    return _key_bpm_mod
+
+
+@app.route("/bench/key-bpm")
+def key_bpm_dialog():
+    """Serve the in-Ableton 'what key + bpm is this?' readout page. Opened by the
+    extension as a modal (?wav=<clip path>&tempo=<set bpm>&root=<0-11>&scale=...)."""
+    return send_from_directory(app.static_folder, "key-bpm.html")
+
+
+@app.route("/api/key-bpm", methods=["POST"])
+def key_bpm_analyze():
+    """Detect the key + tempo of one audio file. body: {wav}. The Live extension
+    can't analyse audio itself, so it hands the clip's WAV here (same as Slice & Bank)."""
+    p = request.get_json() or {}
+    wav = (p.get("wav") or "").strip()
+    if not wav:
+        return jsonify({"ok": False, "error": "wav required"}), 400
+    src = Path(wav).expanduser()
+    if not src.exists():
+        return jsonify({"ok": False, "error": f"no such wav: {wav}"}), 404
+    try:
+        result = _get_key_bpm().analyze(str(src))
+    except Exception as exc:
+        return jsonify({"ok": False, "error": str(exc)}), 500
+    return jsonify({"ok": True, **result})
+
+
+_break_mod = None
+def _get_break_finder():
+    """Lazy-load the drum-break finder (tools/analysis/break_finder.py)."""
+    global _break_mod
+    if _break_mod is None:
+        import importlib.util
+        p = TOOLS_DIR / "analysis" / "break_finder.py"
+        spec = importlib.util.spec_from_file_location("break_finder", p)
+        _break_mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(_break_mod)
+    return _break_mod
+
+
+@app.route("/bench/break-finder")
+def break_finder_dialog():
+    """Serve the in-Ableton 'find the break' page (?wav=<clip path>&clip=<name>)."""
+    return send_from_directory(app.static_folder, "break-finder.html")
+
+
+@app.route("/api/find-breaks", methods=["POST"])
+def find_breaks_api():
+    """Find the exposed-drum sections of one audio file. body: {wav}."""
+    p = request.get_json() or {}
+    wav = (p.get("wav") or "").strip()
+    if not wav:
+        return jsonify({"ok": False, "error": "wav required"}), 400
+    src = Path(wav).expanduser()
+    if not src.exists():
+        return jsonify({"ok": False, "error": f"no such wav: {wav}"}), 404
+    try:
+        result = _get_break_finder().analyze(str(src), top_n=int(p.get("top_n", 5)))
+    except Exception as exc:
+        return jsonify({"ok": False, "error": str(exc)}), 500
+    return jsonify({"ok": True, **result})
+
+
+@app.route("/api/cut-breaks", methods=["POST"])
+def cut_breaks_api():
+    """Chop the chosen break regions out of the source into their own WAVs (snapped to
+    zero crossings). body: {wav, regions:[{start,end,bpm}]}. Lands in <bank>/breaks/."""
+    p = request.get_json() or {}
+    wav = (p.get("wav") or "").strip()
+    regions = p.get("regions") or []
+    src = Path(wav).expanduser()
+    if not wav or not src.exists():
+        return jsonify({"ok": False, "error": "wav not found"}), 404
+    if not regions:
+        return jsonify({"ok": False, "error": "no regions given"}), 400
+    bf = _get_break_finder()
+    out_dir = BANK_ROOT / "breaks"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    stem = re.sub(r"[^A-Za-z0-9_-]+", "-", src.stem)[:40]
+    clips = []
+    for r in regions:
+        try:
+            start = float(r.get("start")); end = float(r.get("end"))
+        except (TypeError, ValueError):
+            continue
+        bpm = r.get("bpm")
+        tag = f"{int(round(bpm))}bpm" if bpm else f"{int(start)}s"
+        out = out_dir / f"{stem}_break_{int(start)}s_{tag}.wav"
+        try:
+            bf.cut_region(str(src), start, end, str(out))
+            clips.append({"path": str(out), "start": start, "end": end,
+                          "bpm": bpm, "name": f"break {int(start)}s · {tag}"})
+        except Exception as exc:
+            clips.append({"error": str(exc), "start": start})
+    return jsonify({"ok": True, "clips": [c for c in clips if "path" in c], "dir": str(out_dir)})
+
+
+_kit_mod = None
+def _get_break_kit():
+    """Lazy-load the break→kit slicer/classifier (tools/analysis/break_kit.py)."""
+    global _kit_mod
+    if _kit_mod is None:
+        import importlib.util
+        p = TOOLS_DIR / "analysis" / "break_kit.py"
+        spec = importlib.util.spec_from_file_location("break_kit", p)
+        _kit_mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(_kit_mod)
+    return _kit_mod
+
+
+@app.route("/bench/break-kit")
+def break_kit_dialog():
+    """Serve the in-Ableton 'flip the break into a kit' page (?wav=&clip=)."""
+    return send_from_directory(app.static_folder, "break-kit.html")
+
+
+@app.route("/api/flip-kit", methods=["POST"])
+def flip_kit_api():
+    """Slice a drum loop into its hits, classify each (kick/snare/hat…), keep one clean
+    example of each, and write them as WAVs. body: {wav}. Lands in <bank>/kits/<stem>/."""
+    p = request.get_json() or {}
+    wav = (p.get("wav") or "").strip()
+    src = Path(wav).expanduser()
+    if not wav or not src.exists():
+        return jsonify({"ok": False, "error": "wav not found"}), 404
+    stem = re.sub(r"[^A-Za-z0-9_-]+", "-", src.stem)[:40]
+    out_dir = BANK_ROOT / "kits" / stem
+    try:
+        result = _get_break_kit().build_kit(str(src), out_dir=str(out_dir))
+    except Exception as exc:
+        return jsonify({"ok": False, "error": str(exc)}), 500
+    for pad in result.get("pads", []):
+        pad["label"] = pad["type"].replace("_", " ")
+    return jsonify({"ok": True, "dir": str(out_dir), **result})
+
+
+@app.route("/api/kit-to-move", methods=["POST"])
+def kit_to_move_api():
+    """Build a Move-ready DrumCell Drum Rack (.adg) from the chosen kit pads.
+    body: {pads:[{path,type,note}], name?}. The .adg lands beside the kit WAVs and is
+    one drag-into-Live + Export-to-Move from the hardware."""
+    p = request.get_json() or {}
+    pads = p.get("pads") or []
+    name = re.sub(r"[^A-Za-z0-9_-]+", "-", (p.get("name") or "kit"))[:40] or "kit"
+    if not pads or "path" not in pads[0]:
+        return jsonify({"ok": False, "error": "no pad WAVs given"}), 400
+    out_dir = Path(pads[0]["path"]).resolve().parent          # <bank>/kits/<stem>/
+    if not str(out_dir).startswith(str((BANK_ROOT / "kits").resolve())):
+        return jsonify({"ok": False, "error": "pads must be in the bank kits dir"}), 400
+    try:
+        res = _get_break_kit().to_move_rack(pads, str(out_dir), kit_name=name)
+    except Exception as exc:
+        return jsonify({"ok": False, "error": str(exc)}), 500
+    if not res.get("written"):
+        return jsonify({"ok": False, "error": res.get("error", "build failed")}), 500
+    return jsonify({"ok": True, "adg": str(res["out_path"]), "pads": res["pad_count"],
+                    "assignments": res.get("assignments", [])})
 
 
 @app.route("/api/captures/clear", methods=["POST"])

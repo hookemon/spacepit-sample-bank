@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>thespacepit · Find the Break</title>
+  <style>
+    :root{--bg:#1a1a1a;--panel:#232323;--input:#161616;--amber:#F2B705;--text:#e6e6e6;--dim:#777;--border:#3a3a3a;--ok:#6fcf6f;--err:#e06464;}
+    *,*::before,*::after{box-sizing:border-box;}
+    html,body{margin:0;min-height:100vh;background:var(--bg);color:var(--text);
+      font-family:"JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;}
+    .card{width:100%;max-width:460px;margin:0 auto;padding:22px;}
+    .brand{color:var(--amber);font-weight:700;letter-spacing:.5px;font-size:13px;}
+    h1{font-size:20px;font-weight:700;margin:2px 0 14px;letter-spacing:-.5px;}
+    .src{background:var(--input);border:1px solid var(--border);border-radius:4px;padding:8px 10px;
+      margin-bottom:14px;color:var(--dim);font-size:11px;word-break:break-all;}
+    .src b{color:var(--text);}
+    #msg{color:var(--dim);font-size:11px;margin:10px 0;min-height:14px;}
+    #msg.err{color:var(--err);}
+    .brk{display:flex;align-items:center;gap:12px;background:var(--panel);border:1px solid var(--border);
+      border-radius:6px;padding:10px 12px;margin-bottom:8px;cursor:pointer;user-select:none;}
+    .brk.on{border-color:var(--amber);}
+    .box{width:16px;height:16px;border:1px solid var(--border);border-radius:3px;flex:none;}
+    .brk.on .box{background:var(--amber);border-color:var(--amber);}
+    .brk .mid{flex:1;}
+    .brk .t{font-size:15px;font-weight:700;color:var(--text);}
+    .brk .meta{color:var(--dim);font-size:10px;margin-top:2px;}
+    .brk .bpm{color:var(--amber);font-weight:700;font-size:13px;}
+    .expo{height:3px;background:var(--input);border-radius:2px;margin-top:6px;overflow:hidden;width:90px;}
+    .expo i{display:block;height:100%;background:var(--amber);}
+    .row{display:flex;justify-content:flex-end;gap:10px;margin-top:14px;}
+    button.act{font-family:inherit;font-size:12px;font-weight:700;padding:9px 16px;border-radius:4px;cursor:pointer;border:1px solid;}
+    .go{background:var(--amber);color:#000;border-color:var(--amber);box-shadow:3px 3px 0 #000;}
+    .go:active{transform:translate(3px,3px);box-shadow:none;}
+    .go[disabled]{opacity:.5;box-shadow:none;cursor:default;}
+    .cancel{background:transparent;color:var(--dim);border-color:var(--border);margin-right:auto;}
+    .cancel:hover{color:var(--text);border-color:var(--dim);}
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div class="brand">thespacepit</div>
+    <h1>Find the Break</h1>
+    <div class="src">digging: <b id="srcname">—</b></div>
+    <div id="msg">Listening to the whole record…</div>
+    <div id="list"></div>
+    <div class="row" id="actions" style="display:none;">
+      <button class="act cancel" onclick="sendCancel()">Close</button>
+      <button class="act go" id="dropBtn" onclick="drop()">Drop into Live</button>
+    </div>
+  </div>
+
+  <script>
+    const isWebKit=window.webkit&&window.webkit.messageHandlers&&window.webkit.messageHandlers.live;
+    const isWebView2=window.chrome&&window.chrome.webview;
+    const inLive=!!(isWebKit||isWebView2);
+    function postMsg(m){if(isWebKit)window.webkit.messageHandlers.live.postMessage(m);else if(isWebView2)window.chrome.webview.postMessage(m);}
+    function closeWithResult(r){postMsg({method:"close_and_send",params:[JSON.stringify(r)]});}
+    function sendCancel(){closeWithResult({action:"cancel"});}
+
+    const params=new URLSearchParams(location.search);
+    const WAV=params.get("wav")||""; const CLIP=params.get("clip")||"";
+    const $=(id)=>document.getElementById(id);
+    function mmss(s){const m=Math.floor(s/60),x=Math.floor(s%60);return `${m}:${String(x).padStart(2,"0")}`;}
+    function setMsg(t,err){$("msg").textContent=t||"";$("msg").className=err?"err":"";}
+
+    let BREAKS=[];
+
+    async function run(){
+      $("srcname").textContent=CLIP||(WAV?WAV.split("/").pop():"—");
+      if(!WAV){setMsg("No audio handed in — right-click an audio clip in Live.",true);return;}
+      let data;
+      try{ const res=await fetch("/api/find-breaks",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({wav:WAV})}); data=await res.json(); }
+      catch(e){ setMsg("Couldn't reach the bench on :8001.\n"+e,true); return; }
+      if(!data.ok){ setMsg(data.error||"analysis failed",true); return; }
+      BREAKS=data.breaks||[];
+      if(!BREAKS.length){ setMsg(`No clear breaks in this ${Math.round(data.duration)}s clip — the drums never get exposed.`); return; }
+      setMsg(`Found ${BREAKS.length} spot${BREAKS.length>1?"s":""} where the drums are out front:`);
+      const list=$("list"); list.innerHTML="";
+      BREAKS.forEach((b,idx)=>{
+        b._on=true;
+        const len=(b.end-b.start).toFixed(1);
+        const bpm=b.bpm?`${b.bpm} BPM`:"tempo unclear";
+        const el=document.createElement("div");
+        el.className="brk on"; el.onclick=()=>{ b._on=!b._on; el.classList.toggle("on",b._on); updateBtn(); };
+        el.innerHTML=`<div class="box"></div>
+          <div class="mid">
+            <div class="t">${mmss(b.start)} – ${mmss(b.end)}</div>
+            <div class="meta">${len}s long · exposure ${Math.round(b.score*100)}%</div>
+            <div class="expo"><i style="width:${Math.round(Math.min(1,b.score)*100)}%"></i></div>
+          </div>
+          <div class="bpm">${bpm}</div>`;
+        list.appendChild(el);
+      });
+      $("actions").style.display="flex"; updateBtn();
+    }
+    function chosen(){ return BREAKS.filter(b=>b._on); }
+    function updateBtn(){ const n=chosen().length; $("dropBtn").textContent=`Drop ${n} into Live`; $("dropBtn").disabled=n===0; }
+
+    async function drop(){
+      const regions=chosen().map(b=>({start:b.start,end:b.end,bpm:b.bpm}));
+      if(!regions.length) return;
+      $("dropBtn").disabled=true; setMsg("Chopping the breaks…");
+      let data;
+      try{ const res=await fetch("/api/cut-breaks",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({wav:WAV,regions})}); data=await res.json(); }
+      catch(e){ setMsg("Couldn't reach the bench to cut.\n"+e,true); $("dropBtn").disabled=false; return; }
+      if(!data.ok||!data.clips.length){ setMsg(data.error||"cut failed",true); $("dropBtn").disabled=false; return; }
+      const summary=`Chopped ${data.clips.length} break${data.clips.length>1?"s":""} → ${data.dir}`;
+      if(inLive) closeWithResult({action:"drop",clips:data.clips,summary});
+      else setMsg(summary+"\n"+data.clips.map(c=>c.path).join("\n"));
+    }
+    window.addEventListener("DOMContentLoaded",run);
+  </script>
+</body>
+</html>

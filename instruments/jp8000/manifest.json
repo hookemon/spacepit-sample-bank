@@ -214,6 +214,17 @@
       "role": "synth",
       "source": "performance-capture",
       "notes": "JP-8000 Performance, program P24"
+    },
+    {
+      "name": "B36 \u00b7 Glue Pad",
+      "preset_name": "Glue Pad",
+      "preset_position": "B36",
+      "gearbase_preset_id": "P:B36",
+      "program_change": 85,
+      "bank_msb": 81,
+      "bank_lsb": 0,
+      "role": "pad",
+      "source": "factory-capture"
     }
   ],
   "one_shots_dir": null,

@@ -1,0 +1,282 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>thespacepit · Slice &amp; Bank</title>
+  <style>
+    :root {
+      --bg: #1a1a1a; --panel: #232323; --input: #161616;
+      --amber: #F2B705; --text: #e6e6e6; --dim: #777; --border: #3a3a3a;
+      --ok: #6fcf6f; --err: #e06464;
+    }
+    *, *::before, *::after { box-sizing: border-box; }
+    html, body {
+      margin: 0; min-height: 100vh;
+      background: var(--bg); color: var(--text);
+      font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 12px;
+    }
+    .card { width: 100%; max-width: 440px; margin: 0 auto; padding: 22px; }
+    .brand { color: var(--amber); font-weight: 700; letter-spacing: .5px; font-size: 13px; }
+    h1 { font-size: 20px; font-weight: 700; margin: 2px 0 14px; letter-spacing: -.5px; }
+    .src {
+      background: var(--input); border: 1px solid var(--border); border-radius: 4px;
+      padding: 8px 10px; margin-bottom: 18px; color: var(--dim); font-size: 11px;
+      word-break: break-all;
+    }
+    .src b { color: var(--text); }
+    label { display: block; color: var(--dim); margin-bottom: 6px; text-transform: uppercase; letter-spacing: 1px; font-size: 10px; }
+    .field { margin-bottom: 14px; }
+    .grid { display: flex; gap: 10px; }
+    .grid .field { flex: 1; }
+    input, select {
+      width: 100%; background: var(--input); color: var(--text);
+      border: 1px solid var(--border); border-radius: 4px;
+      font-family: inherit; font-size: 12px; padding: 8px 9px; outline: none;
+    }
+    input:focus, select:focus { border-color: var(--amber); }
+    .hint { color: var(--dim); font-size: 10px; margin-top: 6px; }
+    .hint b { color: var(--amber); }
+    .check { display: flex; align-items: center; gap: 8px; margin: 4px 0 18px; cursor: pointer; user-select: none; }
+    .box { width: 16px; height: 16px; border: 1px solid var(--border); border-radius: 3px; flex: none; }
+    .check.on .box { background: var(--amber); border-color: var(--amber); }
+    .check span { color: var(--text); }
+    .row { display: flex; justify-content: flex-end; gap: 10px; margin-top: 6px; }
+    button {
+      font-family: inherit; font-size: 12px; font-weight: 700;
+      padding: 9px 16px; border-radius: 4px; cursor: pointer; transition: transform .08s; border: 1px solid;
+    }
+    .go { background: var(--amber); color: #000; border-color: var(--amber); box-shadow: 3px 3px 0 #000; }
+    .go:active { transform: translate(3px, 3px); box-shadow: none; }
+    .go[disabled] { opacity: .5; cursor: default; box-shadow: none; }
+    .ghost { background: transparent; color: var(--dim); border-color: var(--border); box-shadow: none; }
+    .ghost:hover { color: var(--text); border-color: var(--dim); }
+    .cancel { background: transparent; color: var(--dim); border-color: var(--border); margin-right: auto; }
+    pre#out {
+      white-space: pre-wrap; word-break: break-word; margin: 16px 0 0;
+      background: var(--input); border: 1px solid var(--border); border-radius: 4px;
+      padding: 10px; font-size: 11px; line-height: 1.5; max-height: 150px; overflow: auto;
+      display: none;
+    }
+    pre#out.show { display: block; }
+    pre#out.ok { border-color: var(--ok); }
+    pre#out.err { border-color: var(--err); }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div class="brand">thespacepit</div>
+    <h1>Slice &amp; Bank</h1>
+
+    <div class="src" id="src">take: <b id="srcname">—</b></div>
+
+    <div class="field">
+      <label for="instrument">Instrument</label>
+      <input id="instrument" list="instr-list" placeholder="e.g. jp8000 (pick or type a new slug)" autocomplete="off" />
+      <datalist id="instr-list"></datalist>
+    </div>
+
+    <div class="field">
+      <label for="patch">Patch</label>
+      <input id="patch" placeholder="e.g. sub-bass" autocomplete="off" />
+    </div>
+
+    <div class="grid">
+      <div class="field">
+        <label for="start">Low note</label>
+        <input id="start" value="C2" autocomplete="off" />
+      </div>
+      <div class="field">
+        <label for="end">High note</label>
+        <input id="end" value="C5" autocomplete="off" />
+      </div>
+      <div class="field">
+        <label for="step">Step</label>
+        <input id="step" value="3" inputmode="numeric" autocomplete="off" />
+      </div>
+      <div class="field">
+        <label for="vel">Vel</label>
+        <input id="vel" value="100" inputmode="numeric" autocomplete="off" />
+      </div>
+    </div>
+    <div class="hint">expecting <b id="ncount">13</b> notes — match what you played in one pass.</div>
+
+    <div class="check on" id="dropback" onclick="toggleDrop()" style="margin:4px 0 8px;">
+      <div class="box"></div>
+      <span>Drop slices onto a new track to audition</span>
+    </div>
+
+    <div class="check on" id="buildpack" onclick="toggleBuild()" style="margin:0 0 4px;">
+      <div class="box"></div>
+      <span>Build pack — bake loops + Ableton/SFZ presets</span>
+    </div>
+    <div class="check" id="portable" onclick="togglePortable()" style="margin:0 0 4px 26px;">
+      <div class="box"></div>
+      <span>+ portable Live project (works off rip)</span>
+    </div>
+    <div class="hint" style="margin:0 0 16px;">build rebuilds the whole instrument pack — takes a minute.</div>
+
+    <div class="row">
+      <button class="cancel" onclick="sendCancel()">Cancel</button>
+      <button class="ghost" id="previewBtn" onclick="run(true)">Preview split</button>
+      <button class="go" id="goBtn" onclick="run(false)">Slice &amp; Bank</button>
+    </div>
+
+    <pre id="out"></pre>
+  </div>
+
+  <script>
+    // ── Live bridge (same handshake as chord-stamp) ──────────────────────────
+    const isWebKit = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.live;
+    const isWebView2 = window.chrome && window.chrome.webview;
+    const inLive = !!(isWebKit || isWebView2);
+    function doSendMessage(message) {
+      if (isWebKit) window.webkit.messageHandlers.live.postMessage(message);
+      else if (isWebView2) window.chrome.webview.postMessage(message);
+    }
+    function closeWithResult(result) {
+      doSendMessage({ method: "close_and_send", params: [JSON.stringify(result)] });
+    }
+    function sendCancel() { closeWithResult({ action: "cancel" }); }
+
+    // ── Context passed in by the extension ───────────────────────────────────
+    const params = new URLSearchParams(location.search);
+    const WAV = params.get("wav") || "";
+    const CLIP = params.get("clip") || "";
+
+    // ── Helpers ──────────────────────────────────────────────────────────────
+    const $ = (id) => document.getElementById(id);
+    function slug(s) {
+      return (s || "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+    }
+    function nameToMidi(name) {
+      const m = /^([a-gA-G])([#sb]?)(-?\d+)$/.exec((name || "").trim());
+      if (!m) return null;
+      const base = { c: 0, d: 2, e: 4, f: 5, g: 7, a: 9, b: 11 }[m[1].toLowerCase()];
+      let semis = base + (m[2] === "#" || m[2] === "s" ? 1 : m[2] === "b" ? -1 : 0);
+      return semis + (parseInt(m[3], 10) + 1) * 12;
+    }
+    function expectedCount() {
+      const lo = nameToMidi($("start").value), hi = nameToMidi($("end").value);
+      const step = parseInt($("step").value, 10);
+      if (lo == null || hi == null || !step || hi < lo) return null;
+      return Math.floor((hi - lo) / step) + 1;
+    }
+    function refreshCount() {
+      const n = expectedCount();
+      $("ncount").textContent = n == null ? "?" : n;
+    }
+    ["start", "end", "step"].forEach((id) => $(id).addEventListener("input", refreshCount));
+
+    let dropBack = true, buildPack = true, portable = false;
+    function toggleDrop() { dropBack = !dropBack; $("dropback").classList.toggle("on", dropBack); }
+    function toggleBuild() { buildPack = !buildPack; $("buildpack").classList.toggle("on", buildPack); }
+    function togglePortable() { portable = !portable; $("portable").classList.toggle("on", portable); }
+
+    function show(text, kind) {
+      const el = $("out");
+      el.textContent = text;
+      el.className = "show" + (kind ? " " + kind : "");
+    }
+
+    // ── The work ───────────────────────────────────────────────────────────────
+    async function run(dry) {
+      const instrument = slug($("instrument").value);
+      const patch = slug($("patch").value);
+      if (!instrument || !patch) { show("Need an instrument and a patch name.", "err"); return; }
+      if (!WAV) { show("No take WAV was handed in. Right-click a recorded audio clip in Live.", "err"); return; }
+
+      $("goBtn").disabled = true; $("previewBtn").disabled = true;
+      show(dry ? "Previewing the split…" : "Slicing & banking…");
+
+      const body = {
+        wav: WAV, instrument, patch,
+        start_note: $("start").value.trim(),
+        end_note: $("end").value.trim(),
+        step: parseInt($("step").value, 10) || 3,
+        velocity: parseInt($("vel").value, 10) || 100,
+        dry_run: !!dry,
+      };
+
+      let res, data;
+      try {
+        res = await fetch("/api/slice-take", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body),
+        });
+        data = await res.json();
+      } catch (e) {
+        show("Couldn't reach the bench. Is it running on :8001?\n" + e, "err");
+        $("goBtn").disabled = false; $("previewBtn").disabled = false;
+        return;
+      }
+
+      $("goBtn").disabled = false; $("previewBtn").disabled = false;
+
+      if (!data.ok) {
+        show((data.error || "slice failed") + "\n\n" + (data.stdout || data.stderr || ""), "err");
+        return;
+      }
+
+      if (dry) {
+        show("Split preview — nothing written yet:\n\n" + (data.stdout_tail || ""), "ok");
+        return;
+      }
+
+      let summary = `Banked ${data.count} notes → ${instrument}/${patch} (${$("start").value}→${$("end").value}).`;
+      let packDir = null;
+
+      // Optionally finish the pack in the same click: bake loops + presets (+ portable).
+      if (buildPack) {
+        show(`Banked ${data.count} notes. Building pack — this can take a minute…`);
+        $("goBtn").disabled = true; $("previewBtn").disabled = true;
+        try {
+          const br = await fetch("/api/build-pack", {
+            method: "POST", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ instrument, vol: 1, portable }),
+          });
+          const bd = await br.json();
+          $("goBtn").disabled = false; $("previewBtn").disabled = false;
+          if (bd.ok) {
+            packDir = bd.pack_dir;
+            summary += ` Pack built → ${bd.pack_dir}${portable ? " (+ portable Live project)" : ""}.`;
+          } else {
+            // The slices are safely banked; only the build leg failed. Report it,
+            // but still hand the slices back to Live below.
+            show("Sliced & banked OK, but the pack build failed:\n\n" +
+              (bd.error || "") + "\n" + (bd.stdout || bd.stderr || ""), "err");
+            summary += " (pack build failed — see the bench.)";
+          }
+        } catch (e) {
+          $("goBtn").disabled = false; $("previewBtn").disabled = false;
+          summary += " (couldn't reach the bench to build the pack.)";
+        }
+      }
+
+      if (inLive) {
+        closeWithResult({ action: "done", instrument, patch, dropBack, written: data.written, packDir, summary });
+      } else {
+        // Opened in a plain browser (testing) — no Live to hand back to.
+        show(summary + "\n\n" + data.written.join("\n"), "ok");
+      }
+    }
+
+    // ── Boot ─────────────────────────────────────────────────────────────────
+    window.addEventListener("DOMContentLoaded", async () => {
+      $("srcname").textContent = CLIP || (WAV ? WAV.split("/").pop() : "—");
+      if (CLIP) $("patch").value = slug(CLIP);
+      refreshCount();
+      try {
+        const list = await (await fetch("/api/instruments")).json();
+        const dl = $("instr-list");
+        (Array.isArray(list) ? list : []).forEach((it) => {
+          const o = document.createElement("option");
+          o.value = it.slug || it.name || it;
+          dl.appendChild(o);
+        });
+      } catch (_) { /* offline / no bench — typing a slug still works */ }
+    });
+  </script>
+</body>
+</html>

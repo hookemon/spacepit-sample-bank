@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>thespacepit · Flip to Kit</title>
+  <style>
+    :root{--bg:#1a1a1a;--panel:#232323;--input:#161616;--amber:#F2B705;--text:#e6e6e6;--dim:#777;--border:#3a3a3a;--err:#e06464;}
+    *,*::before,*::after{box-sizing:border-box;}
+    html,body{margin:0;min-height:100vh;background:var(--bg);color:var(--text);
+      font-family:"JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;}
+    .card{width:100%;max-width:440px;margin:0 auto;padding:22px;}
+    .brand{color:var(--amber);font-weight:700;letter-spacing:.5px;font-size:13px;}
+    h1{font-size:20px;font-weight:700;margin:2px 0 14px;letter-spacing:-.5px;}
+    .src{background:var(--input);border:1px solid var(--border);border-radius:4px;padding:8px 10px;
+      margin-bottom:14px;color:var(--dim);font-size:11px;word-break:break-all;}
+    .src b{color:var(--text);}
+    #msg{color:var(--dim);font-size:11px;margin:10px 0;min-height:14px;}
+    #msg.err{color:var(--err);}
+    .pad{display:flex;align-items:center;gap:12px;background:var(--panel);border:1px solid var(--border);
+      border-radius:6px;padding:10px 12px;margin-bottom:8px;cursor:pointer;user-select:none;}
+    .pad.on{border-color:var(--amber);}
+    .box{width:16px;height:16px;border:1px solid var(--border);border-radius:3px;flex:none;}
+    .pad.on .box{background:var(--amber);border-color:var(--amber);}
+    .pad .name{flex:1;font-size:15px;font-weight:700;text-transform:capitalize;}
+    .pad .note{color:var(--amber);font-weight:700;font-size:12px;}
+    .pad .at{color:var(--dim);font-size:10px;}
+    .row{display:flex;justify-content:flex-end;gap:10px;margin-top:14px;}
+    button.act{font-family:inherit;font-size:12px;font-weight:700;padding:9px 16px;border-radius:4px;cursor:pointer;border:1px solid;}
+    .go{background:var(--amber);color:#000;border-color:var(--amber);box-shadow:3px 3px 0 #000;}
+    .go:active{transform:translate(3px,3px);box-shadow:none;}
+    .go[disabled]{opacity:.5;box-shadow:none;cursor:default;}
+    .ghost{background:transparent;color:var(--dim);border-color:var(--border);}
+    .ghost:hover{color:var(--text);border-color:var(--dim);}
+    .ghost[disabled]{opacity:.5;cursor:default;}
+    .cancel{background:transparent;color:var(--dim);border-color:var(--border);margin-right:auto;}
+    .cancel:hover{color:var(--text);border-color:var(--dim);}
+    pre#moveout{white-space:pre-wrap;word-break:break-word;margin:14px 0 0;background:var(--input);
+      border:1px solid var(--amber);border-radius:4px;padding:10px;font-size:11px;line-height:1.5;display:none;}
+    pre#moveout.show{display:block;}
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div class="brand">thespacepit</div>
+    <h1>Flip to Kit</h1>
+    <div class="src">break: <b id="srcname">—</b></div>
+    <div id="msg">Slicing the break into hits…</div>
+    <div id="list"></div>
+    <div class="row" id="actions" style="display:none;">
+      <button class="act cancel" onclick="sendCancel()">Close</button>
+      <button class="act ghost" id="buildBtn" onclick="build()">Build in Live</button>
+      <button class="act go" id="moveBtn" onclick="makeMove()">Make Move kit</button>
+    </div>
+    <pre id="moveout"></pre>
+  </div>
+
+  <script>
+    const isWebKit=window.webkit&&window.webkit.messageHandlers&&window.webkit.messageHandlers.live;
+    const isWebView2=window.chrome&&window.chrome.webview;
+    const inLive=!!(isWebKit||isWebView2);
+    function postMsg(m){if(isWebKit)window.webkit.messageHandlers.live.postMessage(m);else if(isWebView2)window.chrome.webview.postMessage(m);}
+    function closeWithResult(r){postMsg({method:"close_and_send",params:[JSON.stringify(r)]});}
+    function sendCancel(){closeWithResult({action:"cancel"});}
+
+    const params=new URLSearchParams(location.search);
+    const WAV=params.get("wav")||""; const CLIP=params.get("clip")||"";
+    const $=(id)=>document.getElementById(id);
+    function setMsg(t,err){$("msg").textContent=t||"";$("msg").className=err?"err":"";}
+    let PADS=[];
+
+    async function run(){
+      $("srcname").textContent=CLIP||(WAV?WAV.split("/").pop():"—");
+      if(!WAV){setMsg("No audio handed in — right-click a drum loop in Live.",true);return;}
+      let data;
+      try{ const res=await fetch("/api/flip-kit",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({wav:WAV})}); data=await res.json(); }
+      catch(e){ setMsg("Couldn't reach the bench on :8001.\n"+e,true); return; }
+      if(!data.ok){ setMsg(data.error||"slicing failed",true); return; }
+      PADS=data.pads||[];
+      if(!PADS.length){ setMsg(`No drum hits found in this clip.`); return; }
+      setMsg(`${data.hits} hits → pulled ${PADS.length} drums out. Tick what goes on the rack:`);
+      const list=$("list"); list.innerHTML="";
+      PADS.forEach((p)=>{
+        p._on=true;
+        const el=document.createElement("div");
+        el.className="pad on"; el.onclick=()=>{ p._on=!p._on; el.classList.toggle("on",p._on); updateBtn(); };
+        el.innerHTML=`<div class="box"></div>
+          <div class="name">${p.label}</div>
+          <div style="text-align:right">
+            <div class="note">pad ${p.note}</div>
+            <div class="at">@ ${p.start}s</div>
+          </div>`;
+        list.appendChild(el);
+      });
+      $("actions").style.display="flex"; updateBtn();
+    }
+    function chosen(){ return PADS.filter(p=>p._on); }
+    function updateBtn(){
+      const n=chosen().length;
+      $("buildBtn").disabled=n===0; $("moveBtn").disabled=n===0;
+      $("moveBtn").textContent=`Make Move kit (${n})`;
+    }
+
+    function build(){
+      const pads=chosen().map(p=>({path:p.path,note:p.note,label:p.label}));
+      if(!pads.length) return;
+      const summary=`Built a ${pads.length}-pad kit in Live from ${CLIP||"the break"}.`;
+      if(inLive) closeWithResult({action:"build",pads,summary});
+      else setMsg(summary+"\n"+pads.map(p=>`${p.label} → pad ${p.note}\n  ${p.path}`).join("\n"));
+    }
+
+    // Build the Move-ready DrumCell .adg on the bench (a file — no Live needed).
+    async function makeMove(){
+      const pads=chosen().map(p=>({path:p.path,type:p.type,note:p.note}));
+      if(!pads.length) return;
+      $("moveBtn").disabled=true; setMsg("Building the Move kit…");
+      let data;
+      try{ const res=await fetch("/api/kit-to-move",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({pads,name:CLIP||"kit"})}); data=await res.json(); }
+      catch(e){ setMsg("Couldn't reach the bench on :8001.\n"+e,true); $("moveBtn").disabled=false; return; }
+      $("moveBtn").disabled=false;
+      if(!data.ok){ setMsg(data.error||"Move build failed",true); return; }
+      setMsg(`✓ Move kit ready — ${data.pads} pads on Move's drum layout.`);
+      const out=$("moveout"); out.className="show";
+      out.textContent=`${data.adg}\n\nNext: drag this .adg into Live's browser, then right-click the rack → Export to Move.`;
+    }
+    window.addEventListener("DOMContentLoaded",run);
+  </script>
+</body>
+</html>
