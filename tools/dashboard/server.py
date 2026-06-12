@@ -210,6 +210,16 @@ def log_remove(wav_path: str) -> bool:
     return False
 
 
+def _inside_bank(path: Path) -> bool:
+    """True if the (resolved) path lives inside the sample bank. The dashboard is
+    reachable over LAN/Tailscale, so write/delete endpoints must stay scoped here."""
+    try:
+        path.resolve().relative_to(BANK_ROOT.resolve())
+        return True
+    except ValueError:
+        return False
+
+
 def _move_to_trash(path: Path) -> bool:
     """Move a file to the macOS Trash — 'gone' from the bench but recoverable, never shredded."""
     try:
@@ -337,7 +347,7 @@ def instrument_settings(slug):
             "resolved_via": resolved_via,    # "synth_name" | "saved_port" | "none"
         })
 
-    new_settings = request.get_json() or {}
+    new_settings = request.get_json(silent=True) or {}
     existing = manifest.get("capture_settings") or {}
     merged = {
         "audio_device": new_settings.get("audio_device") or existing.get("audio_device", ""),
@@ -560,7 +570,7 @@ def save_loop_points():
     the source patch/chain dir; the pack build reads it and bakes EXACTLY these points
     (overriding auto-detection). This is the ear-in-the-loop path — Nick sets it, we bake it.
     Pass crossfade<0 or loop:null semantics via clear=true to remove an override."""
-    p = request.get_json() or {}
+    p = request.get_json(silent=True) or {}
     instrument = (p.get("instrument") or "").strip()
     patch = (p.get("patch") or "").strip()
     chain = (p.get("chain") or "raw").strip()
@@ -636,7 +646,7 @@ def load_patch():
     The synth's display jumps to the requested preset. No-op if the synth doesn't
     support program change (e.g. MS-20). Returns 404 if port can't be matched.
     """
-    params = request.get_json() or {}
+    params = request.get_json(silent=True) or {}
     midi_port_name = params.get("midi_port")
     channel = int(params.get("channel", 1)) - 1  # 0-indexed for mido
     pc = params.get("program_change")
@@ -734,7 +744,7 @@ def midi_listen_start():
     Returns: { ok, port_name, listening: true }
     """
     global midi_listen_port, midi_listen_port_name
-    params = request.get_json() or {}
+    params = request.get_json(silent=True) or {}
     requested = params.get("midi_port") or ""
     if not requested:
         return jsonify({"error": "midi_port is required"}), 400
@@ -819,7 +829,7 @@ def bind_patch_pc(slug, patch_name):
     manifest_path = INSTRUMENTS_DIR / slug / "manifest.json"
     if not manifest_path.exists():
         return jsonify({"error": f"instrument '{slug}' not found"}), 404
-    params = request.get_json() or {}
+    params = request.get_json(silent=True) or {}
     pc = params.get("program_change")
     if pc is None:
         return jsonify({"error": "program_change is required"}), 400
@@ -852,7 +862,7 @@ def compose_session():
     if _composer is None:
         return jsonify({"error": "composer module unavailable"}), 500
     import random
-    params = request.get_json() or {}
+    params = request.get_json(silent=True) or {}
     genre = params.get("genre", "house")
     bpm = float(params.get("bpm", 120))
     key = params.get("key") or None
@@ -974,7 +984,7 @@ def capture():
     if not capture_lock.acquire(blocking=False):
         return jsonify({"error": "capture already in progress"}), 409
     try:
-        params = request.get_json() or {}
+        params = request.get_json(silent=True) or {}
         style = params.get("style")
         if style not in ("progression", "multisample", "hihat", "sweep", "drums"):
             return jsonify({"error": f"unknown style: {style}"}), 400
@@ -1218,7 +1228,7 @@ def collect_multi():
     if not capture_lock.acquire(blocking=False):
         return jsonify({"error": "capture already in progress"}), 409
     try:
-        params = request.get_json() or {}
+        params = request.get_json(silent=True) or {}
         parts = params.get("parts") or []
         if not parts:
             return jsonify({"error": "no parts — add at least one synth to collect"}), 400
@@ -1271,7 +1281,7 @@ def multisample_multi():
     if not capture_lock.acquire(blocking=False):
         return jsonify({"error": "capture already in progress"}), 409
     try:
-        params = request.get_json() or {}
+        params = request.get_json(silent=True) or {}
         parts = params.get("parts") or []
         if not parts:
             return jsonify({"error": "no parts — add at least one synth to multisample"}), 400
@@ -1313,11 +1323,13 @@ def multisample_multi():
 @app.route("/api/keep", methods=["POST"])
 def keep():
     """Confirm the last capture as a keeper. Writes a sidecar JSON next to the WAV."""
-    params = request.get_json() or {}
+    params = request.get_json(silent=True) or {}
     wav_rel = params.get("wav_path") or last_capture.get("path")
     if not wav_rel:
         return jsonify({"error": "no WAV to keep"}), 400
     wav_path = Path(wav_rel) if Path(wav_rel).is_absolute() else BANK_ROOT / wav_rel
+    if not _inside_bank(wav_path):
+        return jsonify({"error": "path outside the bank"}), 400
     if not wav_path.exists():
         return jsonify({"error": f"WAV not found: {wav_path}"}), 404
 
@@ -1340,11 +1352,13 @@ def keep():
 def discard():
     """Toss a capture: move the WAV + sidecar to the macOS Trash (recoverable) AND drop the row
     from the captures list entirely. Gone from the bench — fishable from Trash if you slip."""
-    params = request.get_json() or {}
+    params = request.get_json(silent=True) or {}
     wav_rel = params.get("wav_path") or last_capture.get("path")
     if not wav_rel:
         return jsonify({"error": "no WAV to discard"}), 400
     wav_path = Path(wav_rel) if Path(wav_rel).is_absolute() else BANK_ROOT / wav_rel
+    if not _inside_bank(wav_path):
+        return jsonify({"error": "path outside the bank"}), 400
     try:
         rel = str(wav_path.relative_to(BANK_ROOT))
     except ValueError:
@@ -1361,7 +1375,7 @@ def clear_patch():
     patch, or instrument alone to clear ALL patches for it (the 'start fresh' button).
     Strictly scoped to instruments/<instrument>/patches/ — refuses any path outside it.
     Leaves the empty folder structure + manifest so the patch is ready to capture into."""
-    params = request.get_json() or {}
+    params = request.get_json(silent=True) or {}
     instrument = (params.get("instrument") or "").strip()
     patch = (params.get("patch") or "").strip()
     if not instrument:
@@ -1444,7 +1458,7 @@ def _get_dreamer():
 def dreamer_start():
     """Start the generative band. body: {vibe, key, tempo?, roles:{chords|bass|lead|drums:{port,channel,enabled}}}"""
     try:
-        return jsonify(_get_dreamer().start(request.get_json() or {}))
+        return jsonify(_get_dreamer().start(request.get_json(silent=True) or {}))
     except Exception as e:
         return jsonify({"error": str(e)}), 500
 
@@ -1472,7 +1486,7 @@ def dreamer_schedule():
     try:
         d = _get_dreamer()
         if request.method == "POST":
-            return jsonify(d.set_schedule(request.get_json() or {}))
+            return jsonify(d.set_schedule(request.get_json(silent=True) or {}))
         return jsonify(d.get_schedule())
     except Exception as e:
         return jsonify({"error": str(e)}), 500
@@ -1483,7 +1497,7 @@ def dreamer_test_notes():
     """Fire C2..C6 chromatically through a bank's port for octave calibration.
     body: {port: str, channel: int (1-16)}"""
     try:
-        return jsonify(_get_dreamer().test_notes(request.get_json() or {}))
+        return jsonify(_get_dreamer().test_notes(request.get_json(silent=True) or {}))
     except Exception as e:
         return jsonify({"error": str(e)}), 500
 
@@ -1507,7 +1521,7 @@ def list_progressions():
 @app.route("/api/generate-progression", methods=["POST"])
 def generate_progression():
     """Generate a fresh chord progression from genre + key (algorithmic, not from library)."""
-    params = request.get_json() or {}
+    params = request.get_json(silent=True) or {}
     genre = params.get("genre", "house")
     key = params.get("key", "Cm")
     seed = params.get("seed")
@@ -1563,7 +1577,7 @@ def capture_stop():
         except Exception as e:
             return jsonify({"ok": False, "error": str(e)}), 500
     # Always send MIDI panic afterward — clears any stuck notes
-    params = request.get_json() or {}
+    params = request.get_json(silent=True) or {}
     midi_port_name = params.get("midi_port", "Moog Grandmother")
     try:
         import mido
@@ -1632,7 +1646,7 @@ def capture_queue_start():
     if queue_state["running"]:
         return jsonify({"error": "queue already running. Stop first."}), 409
 
-    params = request.get_json() or {}
+    params = request.get_json(silent=True) or {}
     slug = params.get("instrument") or ""
     mode = params.get("mode", "todo")
     chain = params.get("chain", "raw")
@@ -1894,7 +1908,7 @@ def play_note():
     Sends note_on (on=true) / note_off (on=false) for each note. The output port is cached OPEN
     across calls so playing from the laptop keys feels responsive; /api/midi/panic clears stuck notes."""
     import mido
-    p = request.get_json() or {}
+    p = request.get_json(silent=True) or {}
     port_name = p.get("midi_port")
     if not port_name:
         return jsonify({"error": "midi_port required"}), 400
@@ -1950,7 +1964,7 @@ def midi_panic():
         except Exception:
             pass
         current_capture_proc = None
-    params = request.get_json() or {}
+    params = request.get_json(silent=True) or {}
     midi_port_name = params.get("midi_port", "Moog Grandmother")
     try:
         import mido
@@ -1975,7 +1989,7 @@ def build_pack():
     """Build the full pack for an instrument via build-pack.py (bakes loops +
     loudness-match + SFZ/Decent/Ableton .adv+.adg presets). Optional `portable`
     also emits the 'works off rip' Ableton Live Project."""
-    params = request.get_json() or {}
+    params = request.get_json(silent=True) or {}
     instrument = params.get("instrument", "grandmother")
     vol = int(params.get("vol", 1))
     portable = bool(params.get("portable"))
@@ -2019,7 +2033,7 @@ def slice_take():
     }
     """
     import re as _re
-    p = request.get_json() or {}
+    p = request.get_json(silent=True) or {}
     wav = (p.get("wav") or "").strip()
     instrument = (p.get("instrument") or "").strip()
     patch = (p.get("patch") or "").strip()
@@ -2106,7 +2120,7 @@ def key_bpm_dialog():
 def key_bpm_analyze():
     """Detect the key + tempo of one audio file. body: {wav}. The Live extension
     can't analyse audio itself, so it hands the clip's WAV here (same as Slice & Bank)."""
-    p = request.get_json() or {}
+    p = request.get_json(silent=True) or {}
     wav = (p.get("wav") or "").strip()
     if not wav:
         return jsonify({"ok": False, "error": "wav required"}), 400
@@ -2142,7 +2156,7 @@ def break_finder_dialog():
 @app.route("/api/find-breaks", methods=["POST"])
 def find_breaks_api():
     """Find the exposed-drum sections of one audio file. body: {wav}."""
-    p = request.get_json() or {}
+    p = request.get_json(silent=True) or {}
     wav = (p.get("wav") or "").strip()
     if not wav:
         return jsonify({"ok": False, "error": "wav required"}), 400
@@ -2160,7 +2174,7 @@ def find_breaks_api():
 def cut_breaks_api():
     """Chop the chosen break regions out of the source into their own WAVs (snapped to
     zero crossings). body: {wav, regions:[{start,end,bpm}]}. Lands in <bank>/breaks/."""
-    p = request.get_json() or {}
+    p = request.get_json(silent=True) or {}
     wav = (p.get("wav") or "").strip()
     regions = p.get("regions") or []
     src = Path(wav).expanduser()
@@ -2213,7 +2227,7 @@ def break_kit_dialog():
 def flip_kit_api():
     """Slice a drum loop into its hits, classify each (kick/snare/hat…), keep one clean
     example of each, and write them as WAVs. body: {wav}. Lands in <bank>/kits/<stem>/."""
-    p = request.get_json() or {}
+    p = request.get_json(silent=True) or {}
     wav = (p.get("wav") or "").strip()
     src = Path(wav).expanduser()
     if not wav or not src.exists():
@@ -2234,7 +2248,7 @@ def kit_to_move_api():
     """Build a Move-ready DrumCell Drum Rack (.adg) from the chosen kit pads.
     body: {pads:[{path,type,note}], name?}. The .adg lands beside the kit WAVs and is
     one drag-into-Live + Export-to-Move from the hardware."""
-    p = request.get_json() or {}
+    p = request.get_json(silent=True) or {}
     pads = p.get("pads") or []
     name = re.sub(r"[^A-Za-z0-9_-]+", "-", (p.get("name") or "kit"))[:40] or "kit"
     if not pads or "path" not in pads[0]:
@@ -2271,13 +2285,33 @@ def list_captures():
 
 
 # --- persistent MIDI clock streamer (always-on tempo reference) ---
+# clock_stop_flag always points at the CURRENT clock thread's stop event. Each
+# (re)start swaps in a fresh event, so a slow-to-die old thread can't be revived
+# by the new thread clearing a shared flag, and can't stomp the new clock's state.
 clock_stop_flag = threading.Event()
 clock_reset_flag = threading.Event()  # set this to send Stop→Start (Ableton-style "lock to 1")
 clock_thread: threading.Thread | None = None
 clock_state: dict = {"running": False, "bpm": 120, "port": "", "ports": []}
 
 
-def _clock_worker(port_names: list[str], bpm: float):
+def _start_clock(port_names: list[str], bpm: float):
+    """Stop any running clock thread, then start a fresh one with its own stop event."""
+    global clock_thread, clock_stop_flag
+    if clock_thread and clock_thread.is_alive():
+        clock_stop_flag.set()
+        clock_thread.join(timeout=2.0)
+    stop_evt = threading.Event()
+    clock_stop_flag = stop_evt
+    clock_state["running"] = True
+    clock_state["bpm"] = bpm
+    clock_state["port"] = ",".join(sorted(port_names))
+    clock_state["ports"] = port_names
+    clock_thread = threading.Thread(
+        target=_clock_worker, args=(port_names, bpm, stop_evt), daemon=True)
+    clock_thread.start()
+
+
+def _clock_worker(port_names: list[str], bpm: float, stop_evt: threading.Event):
     """Persistent MIDI clock worker — broadcasts to MULTIPLE ports at once.
 
     Every active synth/drum machine gets the same 24-PPQN clock + Start/Stop, so
@@ -2300,7 +2334,8 @@ def _clock_worker(port_names: list[str], bpm: float):
             except Exception as e:
                 print(f"clock: couldn't open {match}: {e}", file=sys.stderr)
     if not opened:
-        clock_state["running"] = False
+        if clock_stop_flag is stop_evt:
+            clock_state["running"] = False
         return
     clock_state["ports"] = [n for n, _ in opened]
 
@@ -2316,7 +2351,7 @@ def _clock_worker(port_names: list[str], bpm: float):
     try:
         broadcast(start_msg)
         t_last = _time.time()
-        while not clock_stop_flag.is_set():
+        while not stop_evt.is_set():
             # Ableton-style transport reset: Stop → brief pause → Start on all ports
             if clock_reset_flag.is_set():
                 broadcast(stop_msg)
@@ -2333,11 +2368,11 @@ def _clock_worker(port_names: list[str], bpm: float):
                 remaining = t_next - _time.time()
                 if remaining <= 0:
                     break
-                if clock_stop_flag.is_set() or clock_reset_flag.is_set():
+                if stop_evt.is_set() or clock_reset_flag.is_set():
                     break
                 if remaining > 0.005:
                     _time.sleep(remaining - 0.003)
-            if clock_stop_flag.is_set():
+            if stop_evt.is_set():
                 break
             if clock_reset_flag.is_set():
                 continue
@@ -2349,8 +2384,11 @@ def _clock_worker(port_names: list[str], bpm: float):
         for _name, p in opened:
             try: p.close()
             except Exception: pass
-        clock_state["running"] = False
-        clock_state["ports"] = []
+        if clock_stop_flag is stop_evt:
+            # still the current clock — clear shared state. (If a NEWER clock has
+            # already started, its state is not ours to touch.)
+            clock_state["running"] = False
+            clock_state["ports"] = []
 
 
 @app.route("/api/clock/start", methods=["POST"])
@@ -2363,8 +2401,7 @@ def clock_start():
 
     Broadcasting to all active ports keeps the whole studio in sync.
     """
-    global clock_thread
-    params = request.get_json() or {}
+    params = request.get_json(silent=True) or {}
     bpm = float(params.get("bpm", 120))
     # Build the port list — prefer explicit list, fall back to single
     port_names = params.get("midi_ports")
@@ -2382,19 +2419,7 @@ def clock_start():
             and clock_state.get("port") == port_key):
         return jsonify({"ok": True, "already_running": True, **clock_state})
 
-    # Tear down existing thread before starting a new one
-    if clock_state["running"]:
-        clock_stop_flag.set()
-        if clock_thread and clock_thread.is_alive():
-            clock_thread.join(timeout=0.5)
-
-    clock_stop_flag.clear()
-    clock_state["running"] = True
-    clock_state["bpm"] = bpm
-    clock_state["port"] = port_key
-    clock_state["ports"] = port_names
-    clock_thread = threading.Thread(target=_clock_worker, args=(port_names, bpm), daemon=True)
-    clock_thread.start()
+    _start_clock(port_names, bpm)
     return jsonify({"ok": True, **clock_state})
 
 
@@ -2413,7 +2438,7 @@ def clock_bpm():
     without re-triggering MIDI Start (which would re-lock the arp to position 1).
     The worker reads clock_state['bpm'] on each tick.
     """
-    params = request.get_json() or {}
+    params = request.get_json(silent=True) or {}
     bpm = float(params.get("bpm", 120))
     if not clock_state["running"]:
         # Not running — just remember the value for next start
@@ -2526,7 +2551,7 @@ def audio_output_set():
             "ok": False,
             "error": "no audio switcher available (Swift binary not compiled, switchaudio-osx not installed)",
         }), 400
-    params = request.get_json() or {}
+    params = request.get_json(silent=True) or {}
     name = params.get("name")
     if not name:
         return jsonify({"ok": False, "error": "missing device name"}), 400
@@ -2588,46 +2613,53 @@ def _monitor_worker(input_device_name: str, channels_str: str):
             channels = [int(c.strip()) for c in channels_str.split(",")]
         except Exception:
             channels = [1, 2]
-        n_input = len(channels)
         input_info = sd.query_devices(in_idx)
         sr = int(input_info["default_samplerate"]) or 48000
 
+        # Open enough input channels to REACH the requested ones (e.g. "11,12" on the
+        # TX-6 needs 12 open channels), then pick just those columns in the callback.
+        # This is what makes the monitor actually play the input you chose, not inputs 1/2.
+        max_in = int(input_info["max_input_channels"])
+        wanted = [c for c in channels if 1 <= c <= max_in]
+        if not wanted:
+            monitor_state["last_error"] = (
+                f"channels {channels} out of range — {input_device_name} has {max_in} inputs")
+            monitor_state["running"] = False
+            return
+        n_open = max(wanted)
+        cols = [c - 1 for c in wanted]  # 0-based column indices into indata
+
         # Output uses system default device (whatever the Mac is set to — W+, speakers, etc.)
         # We always send stereo out. If input is mono, duplicate to both channels.
+        # NO mute during capture — you monitor while you record, like always. The monitor
+        # plays the synth to your SPEAKERS; the capture records the synth off the USB INPUT.
+        # Separate paths, no bleed. Muting your ears during the take was pointless.
+        monitor_state["muted_by_capture"] = False
         def callback(indata, outdata, frames, time, status):
             if status:
                 # Don't crash on overruns; just log to state
                 monitor_state["last_error"] = str(status)
-            # NO mute during capture — you monitor while you record, like always. The monitor
-            # plays the synth to your SPEAKERS; the capture records the synth off the USB INPUT.
-            # Separate paths, no bleed. Muting your ears during the take was pointless.
-            monitor_state["muted_by_capture"] = False
-            # Map input channels → stereo output
-            if n_input == 1:
-                outdata[:, 0] = indata[:, 0]
-                outdata[:, 1] = indata[:, 0]
-            elif n_input == 2:
-                outdata[:, 0] = indata[:, 0]
-                outdata[:, 1] = indata[:, 1]
+            sel = indata[:, cols]
+            if len(cols) == 1:
+                outdata[:, 0] = sel[:, 0]
+                outdata[:, 1] = sel[:, 0]
+            elif len(cols) == 2:
+                outdata[:, 0] = sel[:, 0]
+                outdata[:, 1] = sel[:, 1]
             else:
                 # >2 channels: mix to stereo (first half → L, second half → R)
-                mid = n_input // 2
-                outdata[:, 0] = np.mean(indata[:, :mid], axis=1)
-                outdata[:, 1] = np.mean(indata[:, mid:], axis=1)
+                mid = len(cols) // 2
+                outdata[:, 0] = np.mean(sel[:, :mid], axis=1)
+                outdata[:, 1] = np.mean(sel[:, mid:], axis=1)
 
-        # Use selectors for input mapping so we read the specific TX-6 channels requested
         with sd.Stream(
             device=(in_idx, None),  # None = system default output
-            channels=(n_input, 2),
+            channels=(n_open, 2),
             samplerate=sr,
             dtype="float32",
             blocksize=256,  # low latency (~5ms at 48k)
             callback=callback,
-            extra_settings=None,
         ) as stream:
-            # Re-map input channels via extra_settings if needed — actually for the
-            # selected channels we need a different approach: open InputStream with
-            # mapping. Falling back to default channel range for now (first N channels).
             monitor_state["running"] = True
             monitor_state["last_error"] = None
             while not monitor_stop_flag.is_set():
@@ -2645,7 +2677,7 @@ def monitor_start():
     global monitor_thread
     if monitor_state["running"]:
         return jsonify({"ok": True, "already_running": True, **monitor_state})
-    params = request.get_json() or {}
+    params = request.get_json(silent=True) or {}
     input_device = params.get("audio_device", "TX-6")
     channels = params.get("input_channels", "1,2")
     monitor_state["input_device"] = input_device
@@ -2712,7 +2744,7 @@ def audition_start():
     global audition_thread
     if audition_thread and audition_thread.is_alive():
         return jsonify({"error": "audition already running. Stop first."}), 409
-    params = request.get_json() or {}
+    params = request.get_json(silent=True) or {}
     chords_str = params.get("progression", "Cm Ab Eb Bb")
     bpm = float(params.get("bpm", 120))
     bars_per_chord = float(params.get("bars_per_chord", 2))
@@ -2906,7 +2938,7 @@ def audition_compose():
     global audition_thread, audition_last_ping
     if audition_thread and audition_thread.is_alive():
         return jsonify({"error": "audition already running. Stop first."}), 409
-    params = request.get_json() or {}
+    params = request.get_json(silent=True) or {}
     tracks_in = params.get("tracks", [])
     bpm = float(params.get("bpm", 120))
     default_port_name = params.get("midi_port") or "Moog Grandmother"
@@ -3069,18 +3101,7 @@ def audition_compose():
     clock_started = False
     if params.get("sync_clock", True) and ports_used:
         try:
-            global clock_thread
-            if clock_state["running"]:
-                clock_stop_flag.set()
-                if clock_thread and clock_thread.is_alive():
-                    clock_thread.join(timeout=0.5)
-            clock_stop_flag.clear()
-            clock_state["running"] = True
-            clock_state["bpm"] = bpm
-            clock_state["port"] = ",".join(sorted(ports_used))
-            clock_state["ports"] = ports_used
-            clock_thread = threading.Thread(target=_clock_worker, args=(ports_used, bpm), daemon=True)
-            clock_thread.start()
+            _start_clock(ports_used, bpm)
             clock_started = True
         except Exception as _e:
             print(f"audition-compose: couldn't start sync clock: {_e}", file=sys.stderr)
@@ -3107,7 +3128,7 @@ def scan_all_devices():
     if not capture_lock.acquire(blocking=False):
         return jsonify({"error": "capture in progress"}), 409
     try:
-        params = request.get_json() or {}
+        params = request.get_json(silent=True) or {}
         midi_port_name = params.get("midi_port", "Moog Grandmother")
         note = params.get("note", 45)  # A2
 
@@ -3181,7 +3202,7 @@ def scan_all_devices():
 @app.route("/api/test-midi", methods=["POST"])
 def test_midi():
     """Send a single MIDI note to verify MIDI path is working — no audio recording."""
-    params = request.get_json() or {}
+    params = request.get_json(silent=True) or {}
     midi_port_name = params.get("midi_port", "Moog Grandmother")
     note = params.get("note", 60)  # MIDI C4
     velocity = params.get("velocity", 100)
@@ -3213,7 +3234,7 @@ def scan_channels():
     if not capture_lock.acquire(blocking=False):
         return jsonify({"error": "capture in progress"}), 409
     try:
-        params = request.get_json() or {}
+        params = request.get_json(silent=True) or {}
         py = str(VENV_PY) if VENV_PY.exists() else sys.executable
         cmd = [
             py, str(TOOLS_DIR / "capture" / "scan-channels.py"),
@@ -3274,7 +3295,7 @@ def meter():
         import numpy as _np
         import soundfile as _sf
 
-        params = request.get_json() or {}
+        params = request.get_json(silent=True) or {}
         audio_dev_name = params.get("audio_device", "TX-6")
         ch_str = params.get("input_channels", "1,2")
         duration = float(params.get("duration", 3.0))
@@ -3291,11 +3312,15 @@ def meter():
             return jsonify({"ok": False, "error": f"no audio device matches '{audio_dev_name}'"}), 404
         dev_idx = matches[0][0]
 
-        # Force a fresh sounddevice — sometimes Core Audio caches stale port info
-        try:
-            _sd._terminate(); _sd._initialize()
-        except Exception:
-            pass
+        # Force a fresh sounddevice — sometimes Core Audio caches stale port info.
+        # NEVER while the monitor is live: re-initializing PortAudio tears down the
+        # monitor's stream mid-flight (your ears go dead and the toggle goes stale).
+        # If the monitor is running, the device list is obviously fresh anyway.
+        if not monitor_state["running"]:
+            try:
+                _sd._terminate(); _sd._initialize()
+            except Exception:
+                pass
 
         # Record
         sr = 48000
@@ -3330,7 +3355,7 @@ def meter():
 @app.route("/api/zip-pack", methods=["POST"])
 def zip_pack():
     """Zip the built pack folder for Gumroad upload."""
-    params = request.get_json() or {}
+    params = request.get_json(silent=True) or {}
     instrument = params.get("instrument", "grandmother")
     vol = params.get("vol", 1)
     releases_dir = BANK_ROOT / "releases"
@@ -3357,7 +3382,7 @@ def zip_pack():
 @app.route("/api/open-folder", methods=["POST"])
 def open_folder():
     """Open a folder in Finder. Body: { kind: 'pack' | 'source' | 'patches' | 'loops' | 'photos' }."""
-    params = request.get_json() or {}
+    params = request.get_json(silent=True) or {}
     kind = params.get("kind", "source")
     instrument = params.get("instrument", "grandmother")
     paths = {
@@ -3378,7 +3403,7 @@ def open_folder():
 @app.route("/api/instruments", methods=["POST"])
 def create_instrument():
     """Create a new instrument folder + manifest. Body: { slug, name, category, tier }."""
-    params = request.get_json() or {}
+    params = request.get_json(silent=True) or {}
     slug = (params.get("slug") or "").strip().lower()
     if not slug or not re.match(r"^[a-z0-9-]+$", slug):
         return jsonify({"ok": False, "error": "slug must be lowercase letters/numbers/hyphens only"}), 400
@@ -3420,7 +3445,7 @@ def create_instrument():
 @app.route("/api/audit-pack", methods=["POST"])
 def audit_pack():
     """Run a full QC audit on the built pack."""
-    params = request.get_json() or {}
+    params = request.get_json(silent=True) or {}
     instrument = params.get("instrument", "grandmother")
     pack_dir = BANK_ROOT / "releases" / f"spacepit-{instrument}-vol1"
     if not pack_dir.exists():
