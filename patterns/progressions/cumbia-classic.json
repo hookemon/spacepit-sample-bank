@@ -1,0 +1,26 @@
+{
+  "name": "cumbia-classic",
+  "type": "progression",
+  "key": "G",
+  "bpm": 92,
+  "vibe": "G D7 G D7: Colombian coastal cumbia. Tonic and dominant, two bars each; the scraper and off-beat accordion do the moving.",
+  "chords": [
+    "G",
+    "D7",
+    "G",
+    "D7"
+  ],
+  "bars_per_chord": 2,
+  "total_bars": 8,
+  "best_with_arp_division": "1/8",
+  "tags": [
+    "cumbia",
+    "colombia",
+    "costa",
+    "accordion",
+    "guacharaca",
+    "latin",
+    "bright",
+    "major"
+  ]
+}

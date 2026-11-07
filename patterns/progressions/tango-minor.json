@@ -1,0 +1,25 @@
+{
+  "name": "tango-minor",
+  "type": "progression",
+  "key": "Dm",
+  "bpm": 118,
+  "vibe": "Dm Gm A7 Dm: tango in harmonic minor. Marcato beats, bandoneon, hard stops.",
+  "chords": [
+    "Dm",
+    "Gm",
+    "A7",
+    "Dm"
+  ],
+  "bars_per_chord": 2,
+  "total_bars": 8,
+  "best_with_arp_division": "1/8",
+  "tags": [
+    "tango",
+    "argentina",
+    "buenos-aires",
+    "bandoneon",
+    "harmonic-minor",
+    "dark",
+    "minor"
+  ]
+}

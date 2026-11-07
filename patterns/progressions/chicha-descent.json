@@ -1,0 +1,27 @@
+{
+  "name": "chicha-descent",
+  "type": "progression",
+  "key": "Am",
+  "bpm": 96,
+  "vibe": "Am G F E7: Peruvian cumbia (chicha). The falling line under surf guitar, Los Mirlos and Juaneco y su Combo territory.",
+  "chords": [
+    "Am",
+    "G",
+    "F",
+    "E7"
+  ],
+  "bars_per_chord": 2,
+  "total_bars": 8,
+  "best_with_arp_division": "1/8",
+  "tags": [
+    "chicha",
+    "cumbia-peruana",
+    "peru",
+    "amazon",
+    "psychedelic",
+    "surf-guitar",
+    "latin",
+    "dark",
+    "minor"
+  ]
+}

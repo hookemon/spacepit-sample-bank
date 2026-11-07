@@ -1,0 +1,26 @@
+{
+  "name": "bossa-turn",
+  "type": "progression",
+  "key": "F",
+  "bpm": 128,
+  "vibe": "Fmaj7 G7 Gm7 C7: bossa nova turn. Major seventh home, the bright II7 lift, then a soft ii-V back.",
+  "chords": [
+    "Fmaj7",
+    "G7",
+    "Gm7",
+    "C7"
+  ],
+  "bars_per_chord": 2,
+  "total_bars": 8,
+  "best_with_arp_division": "1/8",
+  "tags": [
+    "bossa",
+    "bossa-nova",
+    "brazil",
+    "rio",
+    "sevenths",
+    "latin",
+    "bright",
+    "major"
+  ]
+}

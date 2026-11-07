@@ -1,0 +1,26 @@
+{
+  "name": "reggae-roots",
+  "type": "progression",
+  "key": "G",
+  "bpm": 74,
+  "vibe": "G C G C: roots reggae one drop. Skank on 2 and 4, the 1 left empty.",
+  "chords": [
+    "G",
+    "C",
+    "G",
+    "C"
+  ],
+  "bars_per_chord": 2,
+  "total_bars": 8,
+  "best_with_arp_division": "1/8",
+  "tags": [
+    "reggae",
+    "roots",
+    "kingston",
+    "jamaica",
+    "one-drop",
+    "skank",
+    "bright",
+    "major"
+  ]
+}

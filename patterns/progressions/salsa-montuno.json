@@ -1,0 +1,26 @@
+{
+  "name": "salsa-montuno",
+  "type": "progression",
+  "key": "Am",
+  "bpm": 184,
+  "vibe": "Am Dm E7 Dm: salsa montuno vamp. Piano anticipates, bass plays tumbao, everything sits on the clave.",
+  "chords": [
+    "Am",
+    "Dm",
+    "E7",
+    "Dm"
+  ],
+  "bars_per_chord": 2,
+  "total_bars": 8,
+  "best_with_arp_division": "1/8",
+  "tags": [
+    "salsa",
+    "montuno",
+    "son",
+    "cuba",
+    "new-york",
+    "clave",
+    "latin",
+    "minor"
+  ]
+}

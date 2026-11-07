@@ -1,0 +1,28 @@
+{
+  "name": "ethio-vamp",
+  "type": "progression",
+  "key": "Cm",
+  "bpm": 96,
+  "vibe": "Cm7 Cm7 Fm7 Fm7: ethio-jazz vamp. Barely moving chords; the tezeta minor pentatonic melody and horns carry it.",
+  "chords": [
+    "Cm7",
+    "Cm7",
+    "Fm7",
+    "Fm7"
+  ],
+  "bars_per_chord": 2,
+  "total_bars": 8,
+  "best_with_arp_division": "1/8",
+  "tags": [
+    "ethio",
+    "ethio-jazz",
+    "ethiopia",
+    "addis",
+    "tezeta",
+    "horns",
+    "vibraphone",
+    "dark",
+    "minor",
+    "modal"
+  ]
+}

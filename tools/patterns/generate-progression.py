@@ -71,6 +71,7 @@ MAJOR_DEGREES = {
     "IVmaj7": (5, "maj7"),
     "V":      (7, ""),
     "V7":     (7, "7"),
+    "II7":    (2, "7"),     # secondary dominant (V of V): bossa, highlife
     "vi":     (9, "m"),
     "vi7":    (9, "m7"),
     "vii":    (11, "dim"),
@@ -195,6 +196,141 @@ GENRE_TEMPLATES = {
             "i iv V iv",
         ],
     },
+    # ---- World shelf (2026-11-07): Latin, Andean, African. Each has a "feel": the groove that makes the genre,
+    # one bar of 4/4 as 16 steps (x = hit, . = rest), plus a BPM range and a mood (bright or dark) so a
+    # generative engine can pick prettier palettes. Chords stay in the qualities the SP-1 table builder knows.
+    "cumbia": {
+        "mode": "major",
+        "mood": "bright",
+        "bpm": [84, 100],
+        "templates": [
+            "I V7",                  # the backbone: tonic and dominant, two bars each
+            "I IV V7 I",
+            "I I V7 V7",
+            "I IV I V7",
+        ],
+        "feel": {
+            "chords": "..x...x...x...x.",   # guitar / accordion stabs on the off-beats
+            "bass":   "x.....x.x.......",   # 1, the and of 2, 3: the bass that pushes
+            "scrape": "x.xxx.xxx.xxx.xx",   # guacharaca: long-short-short, the cumbia engine
+            "note": "Colombian coast. The scraper and the off-beat chords carry it; the chords barely move.",
+        },
+    },
+    "chicha": {
+        "mode": "minor",
+        "mood": "dark",
+        "bpm": [88, 104],
+        "templates": [
+            "i VII VI V7",           # the descending line chicha loves
+            "i iv V7 i",
+            "i V7",
+            "i iv VII III",
+        ],
+        "feel": {
+            "chords": "..x...x...x...x.",
+            "bass":   "x.....x.x.......",
+            "lead":   "x.x.xx.xx.x.xx.x",   # surf-guitar picking, the melody over the top
+            "note": "Peruvian cumbia (Amazon and Lima). Minor, psychedelic, wah and surf guitar leading.",
+        },
+    },
+    "bossa": {
+        "mode": "major",
+        "mood": "bright",
+        "bpm": [120, 140],
+        "templates": [
+            "Imaj7 II7 ii7 V7",
+            "ii7 V7 Imaj7 vi7",
+            "Imaj7 vi7 ii7 V7",
+            "iii7 vi7 ii7 V7",
+        ],
+        "feel": {
+            "chords": "x..x..x...x..x..",   # the guitar's thumb-and-fingers pattern, a two-bar clave squeezed to one
+            "bass":   "x..x....x..x....",   # 1 and its pickup, 3 and its pickup (the surdo's heartbeat)
+            "note": "Rio. Soft, close voicings, sevenths everywhere, nothing loud.",
+        },
+    },
+    "salsa": {
+        "mode": "minor",
+        "mood": "bright",
+        "bpm": [170, 200],
+        "templates": [
+            "i iv V7 iv",            # the montuno vamp
+            "i iv V7 i",
+            "ii7 V7 i i",            # minor ii-V: the classic tumbao loop
+            "i7 iv7 bVII7 III",
+        ],
+        "feel": {
+            "chords": "..x..x..x.x..x..",   # piano montuno: anticipated, never on the 1
+            "bass":   "......x.....x...",   # tumbao: the and of 2 and beat 4, never the 1
+            "clave":  "x..x..x...x.x...",   # 3-2 son clave (two bars), squeezed into one bar here
+            "note": "New York and Cuba. Everything lines up with the clave; the bass avoids the downbeat.",
+        },
+    },
+    "highlife": {
+        "mode": "major",
+        "mood": "bright",
+        "bpm": [110, 130],
+        "templates": [
+            "I IV I V7",
+            "I IV V7 I",
+            "I V7 I IV",
+            "I vi IV V7",
+        ],
+        "feel": {
+            "chords": "x.xxx.xxx.xxx.xx",   # palm-wine guitar: busy, rolling, bright
+            "bass":   "x...x.x.x...x.x.",
+            "bell":   "x.x.xx.x.x.xx.x.",   # the bell pattern (12/8 feel straightened to 16ths)
+            "note": "Ghana and Nigeria. Sunny major chords, interlocking guitars, a bell holding time.",
+        },
+    },
+    "ethio": {
+        "mode": "minor",
+        "mood": "dark",
+        "bpm": [84, 104],
+        "templates": [
+            "i7 i7 iv7 iv7",         # modal vamp: the scale does the work, chords barely move
+            "i bVI V7 i",
+            "i7 bVII7 i7 bVI",
+            "i iv i V7",
+        ],
+        "feel": {
+            "chords": "x.....x.....x...",   # long horn pads, few changes
+            "bass":   "x..x..x...x..x..",   # the shuffling 12/8 lilt, straightened
+            "note": "Addis Ababa, ethio-jazz. Pentatonic minor (tezeta) melody over a slow vamp; horns and vibraphone.",
+        },
+    },
+    "tango": {
+        "mode": "minor",
+        "mood": "dark",
+        "bpm": [110, 126],
+        "templates": [
+            "i iv V7 i",
+            "i VII VI V7",
+            "iv i V7 i",
+            "i V7 i V7",
+        ],
+        "feel": {
+            "chords": "x...x...x...x...",   # marcato: four even, heavy beats
+            "bass":   "x..x..x.........",   # sincopa 3-3-2 push (alternate with marcato)
+            "note": "Buenos Aires. Harmonic minor drama; bandoneon and strings, hard accents, sudden stops.",
+        },
+    },
+    "reggae": {
+        "mode": "major",
+        "mood": "bright",
+        "bpm": [66, 80],
+        "templates": [
+            "I IV",
+            "I ii",
+            "I IV V IV",
+            "I vi IV V",
+        ],
+        "feel": {
+            "chords": "....x.......x...",   # the skank on 2 and 4
+            "bass":   "......x.x.....x.",   # one drop: nothing on the 1, weight on 3
+            "note": "Kingston, roots. Space is the instrument: the 1 is left empty.",
+        },
+    },
 }
 
 
@@ -253,12 +389,15 @@ def generate(genre: str, key: str, seed: int | None = None) -> dict:
         "mode": mode,
         "template": template,
         "chords": chords,
+        **({"mood": g["mood"]} if "mood" in g else {}),
+        **({"bpm": g["bpm"]} if "bpm" in g else {}),
+        **({"feel": g["feel"]} if "feel" in g else {}),
     }
 
 
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--genre", required=True, help="genre name (e.g. house, hip-hop, dub, soul, jazz, trap, lofi, rnb, disco, dnb, neo-soul)")
+    ap.add_argument("--genre", required=True, help="genre name (e.g. house, hip-hop, dub, soul, jazz, trap, lofi, rnb, disco, dnb, neo-soul, cumbia, chicha, bossa, salsa, highlife, ethio, tango, reggae)")
     ap.add_argument("--key", required=True, help="key (e.g. Cm, Am, Em, Cmaj)")
     ap.add_argument("--seed", type=int, default=None, help="random seed (reproducible)")
     ap.add_argument("--count", type=int, default=1, help="generate N variations")

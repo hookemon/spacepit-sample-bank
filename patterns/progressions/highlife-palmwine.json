@@ -1,0 +1,26 @@
+{
+  "name": "highlife-palmwine",
+  "type": "progression",
+  "key": "C",
+  "bpm": 120,
+  "vibe": "C F C G7: palm-wine highlife. Sunny major changes under rolling, interlocking guitars.",
+  "chords": [
+    "C",
+    "F",
+    "C",
+    "G7"
+  ],
+  "bars_per_chord": 2,
+  "total_bars": 8,
+  "best_with_arp_division": "1/8",
+  "tags": [
+    "highlife",
+    "palm-wine",
+    "ghana",
+    "nigeria",
+    "west-africa",
+    "guitar",
+    "bright",
+    "major"
+  ]
+}
